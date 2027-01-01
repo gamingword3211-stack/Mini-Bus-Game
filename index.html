@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D School Bus Driver</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #87CEEB;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+        }
+        #game-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+        canvas { display: block; width: 100%; height: 100%; }
+        .font-display { font-family: 'Fredoka', sans-serif; }
+        .hud-glass {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .btn-3d {
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+            box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3);
+        }
+        .btn-3d:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+        }
+        .touch-btn {
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(6px);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            color: white;
+            touch-action: none;
+        }
+        .touch-btn:active, .touch-btn.active {
+            background: rgba(250, 204, 21, 0.85);
+            color: #111827;
+            border-color: #fef08a;
+            transform: scale(0.94);
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.9; }
+            50% { transform: scale(1.05); opacity: 0.6; }
+            100% { transform: scale(0.95); opacity: 0.9; }
+        }
+        .boarding-pulse { animation: pulse-ring 1s infinite; }
+    </style>
+</head>
+<body>
+    <!-- 3D Canvas Container -->
+    <div id="game-container"></div>
+
+    <!-- Top Floating HUD -->
+    <div id="hud" class="fixed top-0 left-0 right-0 p-3 sm:p-4 pointer-events-none hidden z-10">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-start justify-between gap-2">
+            <!-- Left Stats: Level, Students, Health -->
+            <div class="flex flex-col gap-2">
+                <div class="flex items-center gap-2">
+                    <div class="hud-glass rounded-xl px-3 py-1.5 text-white flex items-center gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-yellow-400">LVL</span>
+                        <span id="hud-level" class="font-display text-lg font-bold">1</span>
+                    </div>
+                    <div class="hud-glass rounded-xl px-3 py-1.5 text-white flex items-center gap-2">
+                        <span class="text-base">🎒</span>
+                        <span id="hud-students" class="font-display text-lg font-bold text-emerald-400">0/5</span>
+                    </div>
+                    <div class="hud-glass rounded-xl px-3 py-1.5 text-white flex items-center gap-2">
+                        <span class="text-base">⭐</span>
+                        <span id="hud-score" class="font-display text-lg font-bold text-yellow-300">0</span>
+                    </div>
+                </div>
+                <!-- Health Bar -->
+                <div class="hud-glass rounded-xl px-3 py-1.5 flex items-center gap-2 w-48 sm:w-56">
+                    <span class="text-xs font-bold uppercase tracking-wider text-rose-400">HP</span>
+                    <div class="flex-1 h-2.5 bg-slate-800 rounded-full overflow-hidden border border-white/10">
+                        <div id="hud-health-bar" class="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all duration-200" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center Objective Banner -->
+            <div id="objective-banner" class="hud-glass rounded-2xl px-4 py-2 text-center hidden sm:block">
+                <div class="text-[10px] font-bold uppercase tracking-widest text-slate-300">Objective</div>
+                <div id="hud-objective" class="font-display text-sm sm:text-base font-bold text-emerald-300">Pick up students at green stops!</div>
+            </div>
+
+            <!-- Right Stats: Timer, Speed, Controls -->
+            <div class="flex items-start gap-2">
+                <div class="hud-glass rounded-xl px-3 py-1.5 text-white text-center min-w-[68px]">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">TIME</div>
+                    <div id="hud-timer" class="font-display text-lg font-bold leading-tight">00:00</div>
+                </div>
+                <div class="hud-glass rounded-xl px-3 py-1.5 text-white text-center min-w-[68px]">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300">MPH</div>
+                    <div id="hud-speed" class="font-display text-lg font-bold leading-tight">0</div>
+                </div>
+                <div class="flex flex-col gap-1.5 pointer-events-auto">
+                    <button id="btn-mute" title="Toggle Sound" class="hud-glass hover:bg-slate-700/80 text-white rounded-xl w-9 h-9 flex items-center justify-center text-sm cursor-pointer transition">
+                        🔊
+                    </button>
+                    <button id="btn-cam" title="Toggle Camera (C)" class="hud-glass hover:bg-slate-700/80 text-white rounded-xl w-9 h-9 flex items-center justify-center text-sm cursor-pointer transition">
+                        🎥
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Boarding Progress Indicator -->
+    <div id="boarding-ui" class="fixed top-24 left-1/2 -translate-x-1/2 pointer-events-none hidden z-10">
+        <div class="hud-glass rounded-2xl px-5 py-2.5 flex items-center gap-3 boarding-pulse border-emerald-400/60">
+            <span id="boarding-icon" class="text-xl">🧍</span>
+            <div>
+                <div id="boarding-text" class="text-xs font-bold uppercase tracking-wider text-emerald-300">Boarding...</div>
+                <div class="w-32 h-2.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+                    <div id="boarding-bar" class="h-full bg-emerald-400 transition-all duration-75" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Subtle Damage Vignette Flash -->
+    <div id="damage-flash" class="fixed inset-0 pointer-events-none bg-rose-600/35 opacity-0 transition-opacity duration-150 z-10"></div>
+
+    <!-- On-Screen Touch / Mobile Controls -->
+    <div id="touch-controls" class="fixed bottom-4 left-0 right-0 px-4 flex justify-between items-end pointer-events-none hidden z-10">
+        <!-- Steering Left / Right -->
+        <div class="flex gap-3 pointer-events-auto">
+            <button id="t-left" class="touch-btn w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center text-2xl font-bold">◀</button>
+            <button id="t-right" class="touch-btn w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center text-2xl font-bold">▶</button>
+        </div>
+        <!-- Horn + Brake + Gas -->
+        <div class="flex items-end gap-2.5 pointer-events-auto">
+            <button id="t-horn" class="touch-btn w-12 h-12 rounded-xl flex items-center justify-center text-lg">📯</button>
+            <button id="t-brake" class="touch-btn w-16 h-16 rounded-2xl flex flex-col items-center justify-center text-xs font-bold">
+                <span class="text-xl leading-none">▼</span>
+                <span>REV</span>
+            </button>
+            <button id="t-gas" class="touch-btn w-16 h-20 rounded-2xl flex flex-col items-center justify-center text-xs font-bold bg-emerald-600/60 border-emerald-300/50">
+                <span class="text-2xl leading-none">▲</span>
+                <span>GAS</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="overlay-start" class="fixed inset-0 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm z-20 p-4">
+        <div class="bg-slate-900/90 border-2 border-yellow-400/70 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-yellow-400 text-3xl mb-3 shadow-lg">
+                🚌
+            </div>
+            <h1 class="font-display text-3xl sm:text-4xl font-bold text-yellow-400 tracking-wide">3D School Bus Driver</h1>
+            <p class="text-slate-300 text-sm mt-2 mb-5">Pick up waiting students at the glowing green bus stops, avoid traffic, and drop them off safely at the brick school!</p>
+
+            <div class="bg-slate-800/80 rounded-2xl p-3.5 mb-6 text-left text-xs text-slate-200 grid grid-cols-2 gap-y-2 gap-x-3 border border-white/10">
+                <div><span class="font-bold text-yellow-400">W / ↑</span> Accelerate</div>
+                <div><span class="font-bold text-yellow-400">S / ↓</span> Brake / Reverse</div>
+                <div><span class="font-bold text-yellow-400">A D / ← →</span> Steer</div>
+                <div><span class="font-bold text-yellow-400">SPACE</span> Handbrake</div>
+                <div><span class="font-bold text-yellow-400">H</span> Bus Horn</div>
+                <div><span class="font-bold text-yellow-400">C</span> Camera View</div>
+            </div>
+
+            <button id="btn-play" class="btn-3d w-full py-3.5 rounded-2xl bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 font-display text-2xl font-bold tracking-wide cursor-pointer">
+                PLAY
+            </button>
+        </div>
+    </div>
+
+    <!-- Level Complete Overlay -->
+    <div id="overlay-level-complete" class="fixed inset-0 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm z-20 p-4 hidden">
+        <div class="bg-slate-900/92 border-2 border-emerald-400/80 rounded-3xl max-w-sm w-full p-6 sm:p-7 text-center shadow-2xl">
+            <div class="text-5xl mb-2">🎉</div>
+            <h2 class="font-display text-3xl font-bold text-emerald-400">Route Complete!</h2>
+            <p class="text-slate-300 text-sm mt-1 mb-5">All students arrived safely at school.</p>
+
+            <div class="grid grid-cols-3 gap-2 mb-6">
+                <div class="bg-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase font-bold">Time</div>
+                    <div id="lc-time" class="font-display text-lg text-white font-bold">00:00</div>
+                </div>
+                <div class="bg-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase font-bold">Score</div>
+                    <div id="lc-score" class="font-display text-lg text-yellow-400 font-bold">0</div>
+                </div>
+                <div class="bg-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase font-bold">Health</div>
+                    <div id="lc-health" class="font-display text-lg text-emerald-400 font-bold">100%</div>
+                </div>
+            </div>
+
+            <button id="btn-next-level" class="btn-3d w-full py-3.5 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-white font-display text-xl font-bold cursor-pointer">
+                NEXT ROUTE →
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="overlay-gameover" class="fixed inset-0 flex items-center justify-center bg-slate-900/65 backdrop-blur-sm z-20 p-4 hidden">
+        <div class="bg-slate-900/92 border-2 border-rose-500/80 rounded-3xl max-w-sm w-full p-6 sm:p-7 text-center shadow-2xl">
+            <div class="text-5xl mb-2">💥</div>
+            <h2 class="font-display text-3xl font-bold text-rose-400">Bus Disabled!</h2>
+            <p class="text-slate-300 text-sm mt-1 mb-5">Too many bumps on the route. Drive safely!</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-6">
+                <div class="bg-slate-800 rounded-xl p-3">
+                    <div class="text-[10px] text-slate-400 uppercase font-bold">Level Reached</div>
+                    <div id="go-level" class="font-display text-xl text-white font-bold">1</div>
+                </div>
+                <div class="bg-slate-800 rounded-xl p-3">
+                    <div class="text-[10px] text-slate-400 uppercase font-bold">Final Score</div>
+                    <div id="go-score" class="font-display text-xl text-yellow-400 font-bold">0</div>
+                </div>
+            </div>
+
+            <button id="btn-retry" class="btn-3d w-full py-3.5 rounded-2xl bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 font-display text-xl font-bold cursor-pointer">
+                PLAY AGAIN
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. WEB AUDIO API SYNTHESIZER (No external audio files needed)
+        // =========================================================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.engineOsc = null;
+                this.engineGain = null;
+            }
+            init() {
+                if (this.ctx) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                this.ctx = new AudioCtx();
+
+                // Continuous gentle engine hum
+                this.engineOsc = this.ctx.createOscillator();
+                this.engineOsc.type = 'sawtooth';
+                this.engineOsc.frequency.value = 52;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 180;
+
+                this.engineGain = this.ctx.createGain();
+                this.engineGain.gain.value = 0;
+
+                this.engineOsc.connect(filter);
+                filter.connect(this.engineGain);
+                this.engineGain.connect(this.ctx.destination);
+                this.engineOsc.start();
+            }
+            setMuted(m) {
+                this.muted = m;
+                if (this.engineGain && this.ctx) {
+                    this.engineGain.gain.setTargetAtTime(m ? 0 : 0.03, this.ctx.currentTime, 0.05);
+                }
+            }
+            updateEngine(speedRatio, active) {
+                if (!this.ctx || !this.engineOsc || !this.engineGain) return;
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                if (this.muted || !active) {
+                    this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+                    return;
+                }
+                const targetFreq = 48 + Math.min(Math.abs(speedRatio), 1.4) * 72;
+                const targetGain = 0.025 + Math.min(Math.abs(speedRatio), 1.0) * 0.03;
+                this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
+                this.engineGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.08);
+            }
+            playHorn() {
+                if (!this.ctx || this.muted) return;
+                const now = this.ctx.currentTime;
+                [311.13, 392.00].forEach(freq => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    g.gain.setValueAtTime(0.001, now);
+                    g.gain.linearRampToValueAtTime(0.11, now + 0.03);
+                    g.gain.setValueAtTime(0.11, now + 0.28);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+                    osc.connect(g);
+                    g.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.38);
+                });
+            }
+            playPickup() {
+                if (!this.ctx || this.muted) return;
+                const now = this.ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.07);
+                    g.gain.setValueAtTime(0.001, now + i * 0.07);
+                    g.gain.linearRampToValueAtTime(0.12, now + i * 0.07 + 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.25);
+                    osc.connect(g);
+                    g.connect(this.ctx.destination);
+                    osc.start(now + i * 0.07);
+                    osc.stop(now + i * 0.07 + 0.28);
+                });
+            }
+            playLevelComplete() {
+                if (!this.ctx || this.muted) return;
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 659.25, 1046.5];
+                const times = [0, 0.12, 0.24, 0.36, 0.5];
+                notes.forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const g = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + times[i]);
+                    g.gain.setValueAtTime(0.001, now + times[i]);
+                    g.gain.linearRampToValueAtTime(0.14, now + times[i] + 0.03);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + times[i] + (i === 4 ? 0.55 : 0.2));
+                    osc.connect(g);
+                    g.connect(this.ctx.destination);
+                    osc.start(now + times[i]);
+                    osc.stop(now + times[i] + 0.6);
+                });
+            }
+            playThud() {
+                if (!this.ctx || this.muted) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(115, now);
+                osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+                g.gain.setValueAtTime(0.28, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                osc.connect(g);
+                g.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.24);
+            }
+        }
+        const sound = new SoundEngine();
+
+        // =========================================================================
+        // 2. GAME CONSTANTS & STATE
+        // =========================================================================
+        const WORLD_HALF = 115;
+        const ROAD_WIDTH = 14;
+        const ROAD_COORDS = [-60, 0, 60]; // 3x3 suburban grid roads
+
+        let gameState = 'menu'; // 'menu', 'playing', 'levelComplete', 'gameover'
+        let level = 1;
+        let score = 0;
+        let health = 100;
+        let timer = 0;
+        let studentsBoarded = 0;
+        let targetStudents = 5;
+        let cameraMode = 0; // 0: chase cam, 1: overview cam
+        let collisionCooldown = 0;
+        let activeStop = null;
+        let boardingProgress = 0;
+
+        const input = {
+            forward: false,
+            backward: false,
+            left: false,
+            right: false,
+            brake: false
+        };
+
+        // =========================================================================
+        // 3. THREE.JS SCENE SETUP
+        // =========================================================================
+        const container = document.getElementById('game-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x8fd3f4);
+        scene.fog = new THREE.Fog(0x8fd3f4, 90, 240);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 350);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // Lighting: Hemisphere + Sunlight
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x5d8b46, 0.72);
+        hemiLight.position.set(0, 80, 0);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfff6dd, 0.95);
+        sunLight.position.set(70, 110, 50);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 10;
+        sunLight.shadow.camera.far = 260;
+        const d = 115;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+
+        // =========================================================================
+        // 4. WORLD BUILDING (Roads, Sidewalks, School, Houses, Trees, Stops)
+        // =========================================================================
+        const obstacles = []; // { x, z, r } circle colliders for trees/buildings
+        const busStops = [];  // All possible pickup zones
+        let activeStops = [];
+        let trafficCars = [];
+
+        // Base Grass Ground
+        const grassGeo = new THREE.PlaneGeometry(360, 360);
+        const grassMat = new THREE.MeshLambertMaterial({ color: 0x6ab04c });
+        const grass = new THREE.Mesh(grassGeo, grassMat);
+        grass.rotation.x = -Math.PI / 2;
+        grass.receiveShadow = true;
+        scene.add(grass);
+
+        const roadMat = new THREE.MeshLambertMaterial({ color: 0x3b424c });
+        const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+        const dashMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+        // Build Grid Roads + Sidewalks + Lane Markings
+        function buildRoads() {
+            const roadLen = 190;
+            ROAD_COORDS.forEach(c => {
+                // Horizontal Road (along X)
+                const swH = new THREE.Mesh(new THREE.BoxGeometry(roadLen + 8, 0.12, ROAD_WIDTH + 6), sidewalkMat);
+                swH.position.set(0, 0.06, c);
+                swH.receiveShadow = true;
+                scene.add(swH);
+
+                const rH = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.14, ROAD_WIDTH), roadMat);
+                rH.position.set(0, 0.07, c);
+                rH.receiveShadow = true;
+                scene.add(rH);
+
+                // Vertical Road (along Z)
+                const swV = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 6, 0.12, roadLen + 8), sidewalkMat);
+                swV.position.set(c, 0.06, 0);
+                swV.receiveShadow = true;
+                scene.add(swV);
+
+                const rV = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH, 0.14, roadLen), roadMat);
+                rV.position.set(c, 0.07, 0);
+                rV.receiveShadow = true;
+                scene.add(rV);
+
+                // Yellow dashed centerlines
+                for (let p = -84; p <= 84; p += 10) {
+                    if (ROAD_COORDS.some(rc => Math.abs(p - rc) < 9)) continue;
+                    const dashH = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.35), dashMat);
+                    dashH.rotation.x = -Math.PI / 2;
+                    dashH.position.set(p, 0.16, c);
+                    scene.add(dashH);
+
+                    const dashV = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 4.5), dashMat);
+                    dashV.rotation.x = -Math.PI / 2;
+                    dashV.position.set(c, 0.16, p);
+                    scene.add(dashV);
+                }
+            });
+        }
+        buildRoads();
+
+        // Build Distinctive Brick School Building (top-center block)
+        const schoolDropZonePos = new THREE.Vector3(0, 0, -68);
+        let schoolZoneMesh, schoolBeacon;
+        function buildSchool() {
+            const g = new THREE.Group();
+            g.position.set(0, 0, -90);
+
+            const brickMat = new THREE.MeshLambertMaterial({ color: 0xb33939 });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 });
+            const trimMat = new THREE.MeshLambertMaterial({ color: 0xf5f6fa });
+            const winMat = new THREE.MeshLambertMaterial({ color: 0x74b9ff });
+
+            // Main Building
+            const body = new THREE.Mesh(new THREE.BoxGeometry(36, 12, 18), brickMat);
+            body.position.y = 6;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            g.add(body);
+
+            // Roof
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(38, 1.5, 20), roofMat);
+            roof.position.y = 12.75;
+            roof.castShadow = true;
+            g.add(roof);
+
+            // Entrance Portico
+            const porch = new THREE.Mesh(new THREE.BoxGeometry(10, 7, 5), trimMat);
+            porch.position.set(0, 3.5, 10);
+            porch.castShadow = true;
+            g.add(porch);
+
+            const door = new THREE.Mesh(new THREE.BoxGeometry(4.5, 4.5, 0.4), new THREE.MeshLambertMaterial({ color: 0x4b5563 }));
+            door.position.set(0, 2.25, 12.6);
+            g.add(door);
+
+            // Clock tower
+            const tower = new THREE.Mesh(new THREE.BoxGeometry(6, 7, 6), brickMat);
+            tower.position.set(0, 16, 0);
+            tower.castShadow = true;
+            g.add(tower);
+            const clock = new THREE.Mesh(new THREE.CircleGeometry(1.8, 16), trimMat);
+            clock.position.set(0, 16.5, 3.05);
+            g.add(clock);
+
+            // Windows
+            for (let x = -13; x <= 13; x += 6.5) {
+                if (Math.abs(x) < 4) continue;
+                const w1 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.2, 0.3), winMat);
+                w1.position.set(x, 8.2, 9.05);
+                g.add(w1);
+                const w2 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 3.2, 0.3), winMat);
+                w2.position.set(x, 3.5, 9.05);
+                g.add(w2);
+            }
+
+            // Flagpole
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 16, 8), trimMat);
+            pole.position.set(16, 8, 12);
+            pole.castShadow = true;
+            g.add(pole);
+            const flag = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.5, 0.1), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+            flag.position.set(18.2, 14.5, 12);
+            g.add(flag);
+
+            scene.add(g);
+            obstacles.push({ x: 0, z: -90, r: 16 });
+
+            // School Drop-off Zone (glowing blue)
+            const zoneGeo = new THREE.RingGeometry(4.2, 5.2, 32);
+            const zoneMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+            schoolZoneMesh = new THREE.Mesh(zoneGeo, zoneMat);
+            schoolZoneMesh.rotation.x = -Math.PI / 2;
+            schoolZoneMesh.position.set(schoolDropZonePos.x, 0.22, schoolDropZonePos.z);
+            schoolZoneMesh.visible = false;
+            scene.add(schoolZoneMesh);
+
+            const beaconGeo = new THREE.CylinderGeometry(4.6, 4.6, 18, 24, 1, true);
+            const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+            schoolBeacon = new THREE.Mesh(beaconGeo, beaconMat);
+            schoolBeacon.position.set(schoolDropZonePos.x, 9, schoolDropZonePos.z);
+            schoolBeacon.visible = false;
+            scene.add(schoolBeacon);
+        }
+        buildSchool();
+
+        // Stylized Houses
+        function createHouse(x, z, rotY, colorHex) {
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(10, 6.5, 9), new THREE.MeshLambertMaterial({ color: colorHex }));
+            wall.position.y = 3.25;
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            g.add(wall);
+
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(8.2, 4.2, 4), new THREE.MeshLambertMaterial({ color: 0x475569 }));
+            roof.position.y = 8.6;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            g.add(roof);
+
+            const door = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.8, 0.2), new THREE.MeshLambertMaterial({ color: 0x7c2d12 }));
+            door.position.set(0, 1.4, 4.55);
+            g.add(door);
+
+            const winL = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.6, 0.2), new THREE.MeshLambertMaterial({ color: 0xbae6fd }));
+            winL.position.set(-2.8, 3.6, 4.55);
+            g.add(winL);
+            const winR = winL.clone();
+            winR.position.x = 2.8;
+            g.add(winR);
+
+            scene.add(g);
+            obstacles.push({ x, z, r: 5.8 });
+        }
+
+        const houseColors = [0xf87171, 0xfbbf24, 0x60a5fa, 0xa78bfa, 0x34d399, 0xfb923c, 0xf472b6, 0xe2e8f0];
+        const housePositions = [
+            [-30, -30, 0], [-30, 30, Math.PI], [30, -30, 0], [30, 30, Math.PI],
+            [-90, -30, Math.PI / 2], [-90, 30, Math.PI / 2], [90, -30, -Math.PI / 2], [90, 30, -Math.PI / 2],
+            [-30, 90, Math.PI], [30, 90, Math.PI]
+        ];
+        housePositions.forEach((p, i) => createHouse(p[0], p[1], p[2], houseColors[i % houseColors.length]));
+
+        // Stylized Trees
+        function createTree(x, z) {
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 3.2, 7), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+            trunk.position.y = 1.6;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const foliage1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 0), new THREE.MeshLambertMaterial({ color: 0x16a34a }));
+            foliage1.position.y = 4.6;
+            foliage1.castShadow = true;
+            g.add(foliage1);
+
+            const foliage2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.9, 0), new THREE.MeshLambertMaterial({ color: 0x22c55e }));
+            foliage2.position.y = 6.6;
+            foliage2.castShadow = true;
+            g.add(foliage2);
+
+            scene.add(g);
+            obstacles.push({ x, z, r: 1.5 });
+        }
+
+        const treeCoords = [
+            [-18, -18], [18, -18], [-18, 18], [18, 18],
+            [-42, -18], [42, -18], [-42, 18], [42, 18],
+            [-18, -42], [18, -42], [-18, 42], [18, 42],
+            [-78, -18], [78, -18], [-78, 18], [78, 18],
+            [-42, -80], [42, -80], [-78, -80], [78, -80],
+            [-42, 78], [42, 78], [-78, 78], [78, 78]
+        ];
+        treeCoords.forEach(([x, z]) => createTree(x, z));
+
+        // Street Lamps at Corners
+        function createLamp(x, z) {
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 7.5, 6), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+            pole.position.y = 3.75;
+            pole.castShadow = true;
+            g.add(pole);
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+            bulb.position.set(0, 7.7, 0);
+            g.add(bulb);
+            scene.add(g);
+        }
+        ROAD_COORDS.forEach(rx => {
+            ROAD_COORDS.forEach(rz => {
+                createLamp(rx + 9.5, rz + 9.5);
+            });
+        });
+
+        // Bus Stop Shelters & Student Pickup Zones
+        function createBusStop(x, z, rotY) {
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+
+            // Shelter frame (offset slightly onto sidewalk)
+            const shelter = new THREE.Group();
+            shelter.position.set(0, 0, -5.8);
+            const postMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.3, 2.6), new THREE.MeshLambertMaterial({ color: 0x0ea5e9 }));
+            roof.position.y = 3.2;
+            roof.castShadow = true;
+            shelter.add(roof);
+
+            [-2.4, 2.4].forEach(px => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.2, 6), postMat);
+                post.position.set(px, 1.6, -1.0);
+                shelter.add(post);
+            });
+            const bench = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.25, 0.9), new THREE.MeshLambertMaterial({ color: 0xb45309 }));
+            bench.position.set(0, 0.75, -0.5);
+            shelter.add(bench);
+            g.add(shelter);
+
+            // Waiting Student Figure
+            const student = new THREE.Group();
+            student.position.set(0, 0, -3.5);
+            const shirtColors = [0xef4444, 0x3b82f6, 0xa855f7, 0xec4899, 0xf97316];
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 0.45), new THREE.MeshLambertMaterial({ color: shirtColors[busStops.length % shirtColors.length] }));
+            body.position.y = 1.2;
+            body.castShadow = true;
+            student.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), new THREE.MeshLambertMaterial({ color: 0xfcd34d }));
+            head.position.y = 2.1;
+            head.castShadow = true;
+            student.add(head);
+            const pack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.25), new THREE.MeshLambertMaterial({ color: 0x10b981 }));
+            pack.position.set(0, 1.3, -0.32);
+            student.add(pack);
+            g.add(student);
+
+            // Glowing Green Pickup Zone on the road
+            const zone = new THREE.Mesh(
+                new THREE.RingGeometry(3.4, 4.2, 28),
+                new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+            );
+            zone.rotation.x = -Math.PI / 2;
+            zone.position.y = 0.21;
+            g.add(zone);
+
+            const beacon = new THREE.Mesh(
+                new THREE.CylinderGeometry(3.8, 3.8, 12, 20, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+            );
+            beacon.position.y = 6;
+            g.add(beacon);
+
+            g.visible = false;
+            scene.add(g);
+
+            busStops.push({
+                mesh: g,
+                student,
+                zone,
+                x, z,
+                active: false,
+                boarded: false
+            });
+        }
+
+        // Place 10 bus stops around the suburban road network
+        const stopDefs = [
+            [-35, -3.5, Math.PI], [35, -3.5, Math.PI],
+            [-35, 63.5, 0], [35, 63.5, 0],
+            [-63.5, -30, -Math.PI / 2], [-63.5, 30, -Math.PI / 2],
+            [63.5, -30, Math.PI / 2], [63.5, 30, Math.PI / 2],
+            [-35, -56.5, Math.PI], [35, -56.5, Math.PI]
+        ];
+        stopDefs.forEach(([x, z, r]) => createBusStop(x, z, r));
+
+        // =========================================================================
+        // 5. CLASSIC 3D SCHOOL BUS
+        // =========================================================================
+        const bus = new THREE.Group();
+        const yellowMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+        const blackMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+        const glassMat = new THREE.MeshLambertMaterial({ color: 0x1f2937, emissive: 0x0f172a, emissiveIntensity: 0.3 });
+
+        // Main chassis
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.2, 7.6), yellowMat);
+        body.position.set(0, 1.9, 0);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        bus.add(body);
+
+        // Front hood / engine nose
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.35, 1.6), yellowMat);
+        nose.position.set(0, 1.45, 4.4);
+        nose.castShadow = true;
+        bus.add(nose);
+
+        // Roof cap
+        const roofCap = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.3, 7.2), yellowMat);
+        roofCap.position.set(0, 3.12, 0);
+        bus.add(roofCap);
+
+        // Black side stripes
+        [-1.42, 1.42].forEach(sx => {
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.25, 7.5), blackMat);
+            stripe.position.set(sx, 1.65, 0);
+            bus.add(stripe);
+        });
+
+        // Side Windows
+        for (let wz = -2.6; wz <= 2.6; wz += 1.3) {
+            [-1.41, 1.41].forEach(sx => {
+                const win = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.85, 0.95), glassMat);
+                win.position.set(sx, 2.35, wz);
+                bus.add(win);
+            });
+        }
+        // Windshield
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.95, 0.1), glassMat);
+        windshield.position.set(0, 2.45, 3.82);
+        bus.add(windshield);
+
+        // Bumpers
+        const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.4, 0.4), blackMat);
+        frontBumper.position.set(0, 0.85, 5.25);
+        bus.add(frontBumper);
+        const rearBumper = frontBumper.clone();
+        rearBumper.position.z = -3.85;
+        bus.add(rearBumper);
+
+        // Headlights & Taillights
+        const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+        const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        [-0.95, 0.95].forEach(lx => {
+            const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.1), hlMat);
+            hl.position.set(lx, 1.35, 5.22);
+            bus.add(hl);
+            const tl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.1), tlMat);
+            tl.position.set(lx, 1.35, -3.82);
+            bus.add(tl);
+        });
+
+        // Roof Flashing Amber Lights
+        [-0.9, 0.9].forEach(lx => {
+            const rLight = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+            rLight.position.set(lx, 3.28, 3.3);
+            bus.add(rLight);
+        });
+
+        // Stop Sign Arm (left side)
+        const stopArm = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0xdc2626 }));
+        stopArm.rotation.z = Math.PI / 2;
+        stopArm.position.set(-1.62, 1.85, 2.2);
+        bus.add(stopArm);
+
+        // Wheels (4 wheels, front two inside steer pivots)
+        const wheelGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.45, 16);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const rimGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.48, 12);
+        rimGeo.rotateZ(Math.PI / 2);
+        const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+        const rimMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+
+        const wheels = [];
+        const frontPivots = [];
+        [
+            [-1.4, 0.62, 2.9, true],
+            [1.4, 0.62, 2.9, true],
+            [-1.4, 0.62, -2.3, false],
+            [1.4, 0.62, -2.3, false]
+        ].forEach(([wx, wy, wz, isFront]) => {
+            const pivot = new THREE.Group();
+            pivot.position.set(wx, wy, wz);
+            const w = new THREE.Mesh(wheelGeo, wheelMat);
+            w.castShadow = true;
+            const rim = new THREE.Mesh(rimGeo, rimMat);
+            w.add(rim);
+            pivot.add(w);
+            bus.add(pivot);
+            wheels.push(w);
+            if (isFront) frontPivots.push(pivot);
+        });
+
+        scene.add(bus);
+
+        // Floating 3D Directional Arrow above the Bus
+        const arrowGroup = new THREE.Group();
+        const arrowMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+        const arrowCone = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 8), arrowMat);
+        arrowCone.rotation.x = Math.PI / 2;
+        arrowCone.position.z = 0.8;
+        const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 1.2), arrowMat);
+        arrowGroup.add(arrowCone);
+        arrowGroup.add(arrowShaft);
+        scene.add(arrowGroup);
+
+        // Bus Physics State
+        let busSpeed = 0;
+        let busHeading = 0; // radians, 0 faces +Z
+        let busSteer = 0;
+
+        // =========================================================================
+        // 6. AI TRAFFIC CARS
+        // =========================================================================
+        function spawnTraffic(count) {
+            // Clear existing traffic
+            trafficCars.forEach(c => scene.remove(c.mesh));
+            trafficCars = [];
+
+            const colors = [0xef4444, 0x3b82f6, 0x10b981, 0xf97316, 0x8b5cf6, 0xf8fafc];
+            for (let i = 0; i < count; i++) {
+                const car = new THREE.Group();
+                const col = colors[i % colors.length];
+                const cBody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 4.2), new THREE.MeshLambertMaterial({ color: col }));
+                cBody.position.y = 0.75;
+                cBody.castShadow = true;
+                car.add(cBody);
+                const cCabin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.75, 2.2), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
+                cCabin.position.set(0, 1.45, -0.2);
+                cCabin.castShadow = true;
+                car.add(cCabin);
+
+                const axis = i % 2 === 0 ? 'x' : 'z';
+                const roadLine = ROAD_COORDS[i % ROAD_COORDS.length];
+                const dir = i % 4 < 2 ? 1 : -1;
+                const laneOffset = dir * 3.4;
+                const startPos = -75 + (i * 31) % 150;
+
+                if (axis === 'x') {
+                    car.position.set(startPos, 0, roadLine + laneOffset);
+                    car.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+                } else {
+                    car.position.set(roadLine - laneOffset, 0, startPos);
+                    car.rotation.y = dir === 1 ? 0 : Math.PI;
+                }
+
+                scene.add(car);
+                trafficCars.push({
+                    mesh: car,
+                    axis,
+                    dir,
+                    speed: (10 + Math.random() * 6) + (level - 1) * 2
+                });
+            }
+        }
+
+        // =========================================================================
+        // 7. ROUTE / LEVEL MANAGEMENT
+        // =========================================================================
+        function setupLevel(lvl) {
+            level = lvl;
+            studentsBoarded = 0;
+            targetStudents = Math.min(4 + lvl, busStops.length);
+            timer = 0;
+            boardingProgress = 0;
+            activeStop = null;
+            health = 100;
+
+            // Reset bus position
+            bus.position.set(0, 0, 2);
+            busHeading = Math.PI / 2;
+            busSpeed = 0;
+            busSteer = 0;
+            bus.rotation.y = busHeading;
+
+            // Shuffle and activate stops
+            busStops.forEach(s => {
+                s.active = false;
+                s.boarded = false;
+                s.mesh.visible = false;
+                s.student.visible = true;
+            });
+            const shuffled = [...busStops].sort(() => Math.random() - 0.5);
+            activeStops = shuffled.slice(0, targetStudents);
+            activeStops.forEach(s => {
+                s.active = true;
+                s.mesh.visible = true;
+            });
+
+            schoolZoneMesh.visible = false;
+            schoolBeacon.visible = false;
+
+            spawnTraffic(4 + Math.min(lvl * 2, 8));
+            updateHUD();
+        }
+
+        // =========================================================================
+        // 8. UI & INPUT HANDLERS
+        // =========================================================================
+        const hudEl = document.getElementById('hud');
+        const touchEl = document.getElementById('touch-controls');
+        const boardingUI = document.getElementById('boarding-ui');
+        const boardingBar = document.getElementById('boarding-bar');
+        const boardingText = document.getElementById('boarding-text');
+        const boardingIcon = document.getElementById('boarding-icon');
+        const damageFlash = document.getElementById('damage-flash');
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60).toString().padStart(2, '0');
+            const s = Math.floor(sec % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function updateHUD() {
+            document.getElementById('hud-level').textContent = level;
+            document.getElementById('hud-students').textContent = `${studentsBoarded}/${targetStudents}`;
+            document.getElementById('hud-score').textContent = score;
+            document.getElementById('hud-timer').textContent = formatTime(timer);
+            document.getElementById('hud-speed').textContent = Math.round(Math.abs(busSpeed) * 2.1);
+
+            const hb = document.getElementById('hud-health-bar');
+            hb.style.width = `${Math.max(0, health)}%`;
+            hb.className = `h-full transition-all duration-200 ${health > 50 ? 'bg-gradient-to-r from-emerald-500 to-lime-400' : health > 25 ? 'bg-amber-400' : 'bg-rose-500'}`;
+
+            const obj = document.getElementById('hud-objective');
+            if (studentsBoarded < targetStudents) {
+                obj.textContent = `Pick up ${targetStudents - studentsBoarded} more student${targetStudents - studentsBoarded > 1 ? 's' : ''} at green stops!`;
+                obj.className = 'font-display text-sm sm:text-base font-bold text-emerald-300';
+            } else {
+                obj.textContent = 'All aboard! Drive to the BLUE School drop-off!';
+                obj.className = 'font-display text-sm sm:text-base font-bold text-sky-300';
+            }
+        }
+
+        function triggerDamage(amount) {
+            if (collisionCooldown > 0 || gameState !== 'playing') return;
+            health = Math.max(0, health - amount);
+            score = Math.max(0, score - 25);
+            collisionCooldown = 0.75;
+            sound.playThud();
+
+            damageFlash.style.opacity = '1';
+            setTimeout(() => { damageFlash.style.opacity = '0'; }, 160);
+
+            if (health <= 0) {
+                gameState = 'gameover';
+                sound.updateEngine(0, false);
+                document.getElementById('go-level').textContent = level;
+                document.getElementById('go-score').textContent = score;
+                document.getElementById('overlay-gameover').classList.remove('hidden');
+                touchEl.classList.add('hidden');
+            }
+            updateHUD();
+        }
+
+        // Start / Next / Retry buttons
+        document.getElementById('btn-play').addEventListener('click', () => {
+            sound.init();
+            document.getElementById('overlay-start').classList.add('hidden');
+            hudEl.classList.remove('hidden');
+            if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900) {
+                touchEl.classList.remove('hidden');
+            }
+            score = 0;
+            setupLevel(1);
+            gameState = 'playing';
+        });
+
+        document.getElementById('btn-next-level').addEventListener('click', () => {
+            document.getElementById('overlay-level-complete').classList.add('hidden');
+            if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900) {
+                touchEl.classList.remove('hidden');
+            }
+            setupLevel(level + 1);
+            gameState = 'playing';
+        });
+
+        document.getElementById('btn-retry').addEventListener('click', () => {
+            document.getElementById('overlay-gameover').classList.add('hidden');
+            if ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 900) {
+                touchEl.classList.remove('hidden');
+            }
+            score = 0;
+            setupLevel(1);
+            gameState = 'playing';
+        });
+
+        document.getElementById('btn-mute').addEventListener('click', (e) => {
+            sound.init();
+            sound.setMuted(!sound.muted);
+            e.currentTarget.textContent = sound.muted ? '🔇' : '🔊';
+        });
+
+        document.getElementById('btn-cam').addEventListener('click', () => {
+            cameraMode = (cameraMode + 1) % 2;
+        });
+
+        // Keyboard Listeners
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') input.forward = true;
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') input.backward = true;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+            if (e.code === 'Space') { input.brake = true; e.preventDefault(); }
+            if (e.code === 'KeyH') sound.playHorn();
+            if (e.code === 'KeyC') cameraMode = (cameraMode + 1) % 2;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowUp' || e.code === 'KeyW') input.forward = false;
+            if (e.code === 'ArrowDown' || e.code === 'KeyS') input.backward = false;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+            if (e.code === 'Space') input.brake = false;
+        });
+
+        // Touch Button Bindings
+        function bindTouch(id, key) {
+            const el = document.getElementById(id);
+            const on = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+            const off = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+            el.addEventListener('touchstart', on, { passive: false });
+            el.addEventListener('touchend', off, { passive: false });
+            el.addEventListener('touchcancel', off, { passive: false });
+            el.addEventListener('mousedown', on);
+            el.addEventListener('mouseup', off);
+            el.addEventListener('mouseleave', off);
+        }
+        bindTouch('t-left', 'left');
+        bindTouch('t-right', 'right');
+        bindTouch('t-gas', 'forward');
+        bindTouch('t-brake', 'backward');
+        document.getElementById('t-horn').addEventListener('click', () => sound.playHorn());
+
+        // =========================================================================
+        // 9. MAIN GAME LOOP
+        // =========================================================================
+        const clock = new THREE.Clock();
+        const camPosCurrent = new THREE.Vector3(0, 12, -20);
+        const camLookCurrent = new THREE.Vector3(0, 2, 0);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+
+            if (collisionCooldown > 0) collisionCooldown -= dt;
+
+            if (gameState === 'playing') {
+                timer += dt;
+
+                // Acceleration / Braking / Friction
+                const maxFwd = 26;
+                const maxRev = -11;
+                if (input.forward) {
+                    busSpeed += 20 * dt;
+                } else if (input.backward) {
+                    busSpeed -= 22 * dt;
+                } else {
+                    busSpeed *= Math.pow(0.28, dt);
+                }
+                if (input.brake) {
+                    busSpeed *= Math.pow(0.02, dt);
+                }
+                busSpeed = Math.max(maxRev, Math.min(maxFwd, busSpeed));
+                if (Math.abs(busSpeed) < 0.08 && !input.forward && !input.backward) busSpeed = 0;
+
+                // Steering
+                const targetSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+                busSteer += (targetSteer * 0.55 - busSteer) * Math.min(1, dt * 10);
+                if (Math.abs(busSpeed) > 0.3) {
+                    const dirSign = busSpeed >= 0 ? 1 : -1;
+                    busHeading += busSteer * Math.min(Math.abs(busSpeed) / 9, 1.0) * 1.9 * dt * dirSign;
+                }
+
+                // Move Bus
+                bus.position.x += Math.sin(busHeading) * busSpeed * dt;
+                bus.position.z += Math.cos(busHeading) * busSpeed * dt;
+                bus.position.x = Math.max(-WORLD_HALF, Math.min(WORLD_HALF, bus.position.x));
+                bus.position.z = Math.max(-WORLD_HALF, Math.min(WORLD_HALF, bus.position.z));
+                bus.rotation.y = busHeading;
+
+                // Spin & Steer Wheels
+                wheels.forEach(w => { w.rotation.x += busSpeed * dt * 1.6; });
+                frontPivots.forEach(p => { p.rotation.y = busSteer; });
+
+                sound.updateEngine(busSpeed / maxFwd, true);
+
+                // Check Static Obstacle Collisions
+                obstacles.forEach(ob => {
+                    const dx = bus.position.x - ob.x;
+                    const dz = bus.position.z - ob.z;
+                    const dist = Math.hypot(dx, dz);
+                    const minDist = ob.r + 2.4;
+                    if (dist < minDist && dist > 0.01) {
+                        const nx = dx / dist;
+                        const nz = dz / dist;
+                        bus.position.x = ob.x + nx * minDist;
+                        bus.position.z = ob.z + nz * minDist;
+                        if (Math.abs(busSpeed) > 4) {
+                            triggerDamage(10);
+                            busSpeed *= -0.35;
+                        }
+                    }
+                });
+
+                // Update Traffic Cars & Check Traffic Collisions
+                trafficCars.forEach(c => {
+                    if (c.axis === 'x') {
+                        c.mesh.position.x += c.dir * c.speed * dt;
+                        if (c.mesh.position.x > 95) c.mesh.position.x = -95;
+                        if (c.mesh.position.x < -95) c.mesh.position.x = 95;
+                    } else {
+                        c.mesh.position.z += c.dir * c.speed * dt;
+                        if (c.mesh.position.z > 95) c.mesh.position.z = -95;
+                        if (c.mesh.position.z < -95) c.mesh.position.z = 95;
+                    }
+
+                    const dx = bus.position.x - c.mesh.position.x;
+                    const dz = bus.position.z - c.mesh.position.z;
+                    if (Math.hypot(dx, dz) < 4.0) {
+                        triggerDamage(15);
+                        busSpeed *= -0.45;
+                        const dist = Math.hypot(dx, dz) || 1;
+                        bus.position.x += (dx / dist) * 1.2;
+                        bus.position.z += (dz / dist) * 1.2;
+                    }
+                });
+
+                // Pickup & Drop-off Logic
+                let inZone = false;
+                if (studentsBoarded < targetStudents) {
+                    let nearest = null;
+                    let nearestDist = Infinity;
+                    activeStops.forEach(s => {
+                        if (s.boarded) return;
+                        const d = Math.hypot(bus.position.x - s.x, bus.position.z - s.z);
+                        if (d < nearestDist) {
+                            nearestDist = d;
+                            nearest = s;
+                        }
+                        if (d < 5.6 && Math.abs(busSpeed) < 6.5) {
+                            inZone = true;
+                            boardingProgress += dt * 1.1;
+                            boardingIcon.textContent = '🧍';
+                            boardingText.textContent = 'Boarding Student...';
+                            boardingBar.style.width = `${Math.min(100, boardingProgress * 100)}%`;
+                            boardingUI.classList.remove('hidden');
+
+                            if (boardingProgress >= 1) {
+                                s.boarded = true;
+                                s.mesh.visible = false;
+                                studentsBoarded++;
+                                score += 150;
+                                boardingProgress = 0;
+                                sound.playPickup();
+
+                                if (studentsBoarded >= targetStudents) {
+                                    schoolZoneMesh.visible = true;
+                                    schoolBeacon.visible = true;
+                                }
+                                updateHUD();
+                            }
+                        }
+                    });
+
+                    // Point 3D Arrow toward nearest stop
+                    if (nearest) {
+                        arrowMat.color.setHex(0x22c55e);
+                        arrowGroup.visible = true;
+                        arrowGroup.position.set(bus.position.x, 5.2 + Math.sin(performance.now() * 0.005) * 0.35, bus.position.z);
+                        arrowGroup.lookAt(nearest.x, arrowGroup.position.y, nearest.z);
+                    }
+                } else {
+                    // Drop-off at School
+                    const dSchool = Math.hypot(bus.position.x - schoolDropZonePos.x, bus.position.z - schoolDropZonePos.z);
+                    arrowMat.color.setHex(0x38bdf8);
+                    arrowGroup.visible = true;
+                    arrowGroup.position.set(bus.position.x, 5.2 + Math.sin(performance.now() * 0.005) * 0.35, bus.position.z);
+                    arrowGroup.lookAt(schoolDropZonePos.x, arrowGroup.position.y, schoolDropZonePos.z);
+
+                    if (dSchool < 7.5 && Math.abs(busSpeed) < 8) {
+                        inZone = true;
+                        boardingProgress += dt * 0.9;
+                        boardingIcon.textContent = '🏫';
+                        boardingText.textContent = 'Dropping Off Students...';
+                        boardingBar.style.width = `${Math.min(100, boardingProgress * 100)}%`;
+                        boardingUI.classList.remove('hidden');
+
+                        if (boardingProgress >= 1) {
+                            boardingProgress = 0;
+                            score += 500 + Math.round(health * 3);
+                            sound.playLevelComplete();
+                            sound.updateEngine(0, false);
+                            gameState = 'levelComplete';
+                            document.getElementById('lc-time').textContent = formatTime(timer);
+                            document.getElementById('lc-score').textContent = score;
+                            document.getElementById('lc-health').textContent = `${Math.round(health)}%`;
+                            document.getElementById('overlay-level-complete').classList.remove('hidden');
+                            touchEl.classList.add('hidden');
+                            boardingUI.classList.add('hidden');
+                        }
+                    }
+                }
+
+                if (!inZone) {
+                    boardingProgress = Math.max(0, boardingProgress - dt * 1.5);
+                    if (boardingProgress <= 0) boardingUI.classList.add('hidden');
+                }
+
+                updateHUD();
+            } else {
+                // Idle gentle camera orbit on menu
+                arrowGroup.visible = false;
+                if (gameState === 'menu') {
+                    const t = performance.now() * 0.00025;
+                    camera.position.set(Math.cos(t) * 32, 16, Math.sin(t) * 32);
+                    camera.lookAt(0, 2, -10);
+                }
+            }
+
+            // Smooth Chase Camera / Overview Camera
+            if (gameState === 'playing' || gameState === 'levelComplete' || gameState === 'gameover') {
+                const targetFov = 58 + Math.min(Math.abs(busSpeed) / 26, 1) * 10;
+                camera.fov += (targetFov - camera.fov) * dt * 4;
+                camera.updateProjectionMatrix();
+
+                const desiredPos = cameraMode === 0
+                    ? new THREE.Vector3(
+                        bus.position.x - Math.sin(busHeading) * 16.5,
+                        bus.position.y + 8.5,
+                        bus.position.z - Math.cos(busHeading) * 16.5
+                    )
+                    : new THREE.Vector3(bus.position.x, 42, bus.position.z - 22);
+
+                const desiredLook = new THREE.Vector3(
+                    bus.position.x + Math.sin(busHeading) * 4,
+                    bus.position.y + 2,
+                    bus.position.z + Math.cos(busHeading) * 4
+                );
+
+                camPosCurrent.lerp(desiredPos, Math.min(1, dt * 6));
+                camLookCurrent.lerp(desiredLook, Math.min(1, dt * 8));
+                camera.position.copy(camPosCurrent);
+                camera.lookAt(camLookCurrent);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Responsive Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start animation loop on load
+        window.onload = function () {
+            bus.position.set(0, 0, 2);
+            bus.rotation.y = Math.PI / 2;
+            animate();
+        };
+    </script>
+</body>
+</html>
